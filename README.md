@@ -17,6 +17,12 @@ helm install proxysql-operator proxysql/proxysql-operator -n proxysql-system --c
 kubectl apply -f https://raw.githubusercontent.com/ProxySQL/proxysql-on-k8s/main/examples/postgresql/cloudnativepg/proxysql.yaml
 ```
 
+> **Operator image.** The chart pulls `ghcr.io/proxysql/proxysql-operator`,
+> a public package on GitHub Container Registry, so no pull secret is
+> needed. Every release checks that the image it pushed can be pulled
+> without credentials. To mirror it into your own registry, see
+> [Images and private registries](./docs/user-guide/installation.md#images-and-private-registries).
+
 > **Upgrading from v1?** The chart layout, ProxySQL version, and operator
 > are all new. See [`docs/migration-from-v1.md`](./docs/migration-from-v1.md)
 > for the chart/value rename map and step-by-step migration.
