@@ -13,7 +13,9 @@
 set -euo pipefail
 
 ref="${1:-}"
-if [[ "$ref" != ghcr.io/*:* ]]; then
+# ghcr.io/<owner>/<name>[/<name>...]:<tag>, every part nonempty. Mixed case is
+# accepted here and lowercased below.
+if [[ ! "$ref" =~ ^ghcr\.io/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
   echo "usage: $0 ghcr.io/<owner>/<name>:<tag>" >&2
   exit 2
 fi
