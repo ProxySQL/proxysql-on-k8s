@@ -31,7 +31,7 @@ REPO_ROOT="$(cd "$E2E_DIR/../.." && pwd)"
 
 # ---- cluster / operator ----------------------------------------------------
 ensure_cluster() {
-  if kind get clusters 2>/dev/null | grep -qx "$KIND_CLUSTER"; then
+  if grep -qx "$KIND_CLUSTER" < <(kind get clusters 2>/dev/null); then
     log "reusing kind cluster '$KIND_CLUSTER'"
   else
     log "creating kind cluster '$KIND_CLUSTER' ($KIND_NODE_IMAGE)"
