@@ -105,7 +105,7 @@ case "$EX" in
     pw="$(kubectl -n cnpg-demo get secret pg-app -o jsonpath='{.data.password}' | base64 -d)"
     out="$(client_query cnpg-demo postgres:16 "PGPASSWORD=$pw" -- \
       psql -h proxysql -p 6133 -U app -d app -tAc "SELECT current_database()")"
-    echo "$out" | grep -qx app || die "psql through ProxySQL did not return 'app': '$out'"
+    grep -qx app <<<"$out" || die "psql through ProxySQL did not return 'app': '$out'"
     ok "psql through ProxySQL :6133 returned '$out'"
     ;;
 
@@ -125,7 +125,7 @@ case "$EX" in
     pw="$(kubectl -n mariadb-demo get secret mariadb-root -o jsonpath='{.data.password}' | base64 -d)"
     out="$(client_query mariadb-demo mariadb:11.4 "MYSQL_PWD=$pw" -- \
       mariadb -h proxysql -P6033 -uroot -N -B -e "SELECT @@version")"
-    echo "$out" | grep -qiE "maria|[0-9]+\.[0-9]+" || die "query through ProxySQL did not return a version: '$out'"
+    grep -qiE "maria|[0-9]+\.[0-9]+" <<<"$out" || die "query through ProxySQL did not return a version: '$out'"
     ok "mariadb query through ProxySQL :6033 returned '$out'"
     ;;
 
@@ -146,7 +146,7 @@ case "$EX" in
     # SELECTs are routed to hostgroup 1; either node proves the path works.
     out="$(client_query percona-ps-demo mysql:8.4 "MYSQL_PWD=$pw" -- \
       mysql -h proxysql -P6033 -uroot -N -B -e "SELECT @@hostname")"
-    echo "$out" | grep -q "cluster1-mysql" || die "query through ProxySQL did not reach a PS node: '$out'"
+    grep -q "cluster1-mysql" <<<"$out" || die "query through ProxySQL did not reach a PS node: '$out'"
     ok "mysql query through ProxySQL :6033 answered by '$out'"
     ;;
 
@@ -166,7 +166,7 @@ case "$EX" in
     pw="$(kubectl -n percona-pxc-demo get secret cluster1-secrets -o jsonpath='{.data.root}' | base64 -d)"
     out="$(client_query percona-pxc-demo mysql:8.4 "MYSQL_PWD=$pw" -- \
       mysql -h proxysql -P6033 -uroot -N -B -e "SELECT @@wsrep_node_name")"
-    echo "$out" | grep -q "cluster1-pxc" || die "query through ProxySQL did not reach a Galera node: '$out'"
+    grep -q "cluster1-pxc" <<<"$out" || die "query through ProxySQL did not reach a Galera node: '$out'"
     ok "mysql query through ProxySQL :6033 answered by Galera node '$out'"
     ;;
 
@@ -186,7 +186,7 @@ case "$EX" in
     pw="$(kubectl -n oracle-mysql-demo get secret mycluster-secret -o jsonpath='{.data.rootPassword}' | base64 -d)"
     out="$(client_query oracle-mysql-demo mysql:8.4 "MYSQL_PWD=$pw" -- \
       mysql -h proxysql -P6033 -uroot -N -B -e "SELECT @@hostname")"
-    echo "$out" | grep -q "mycluster-0" || die "query through ProxySQL did not reach the InnoDB Cluster instance: '$out'"
+    grep -q "mycluster-0" <<<"$out" || die "query through ProxySQL did not reach the InnoDB Cluster instance: '$out'"
     ok "mysql query through ProxySQL :6033 answered by '$out'"
     ;;
 
@@ -210,7 +210,7 @@ case "$EX" in
     pw="$(kubectl -n crunchy-demo get secret hippo-pguser-app -o jsonpath='{.data.password}' | base64 -d)"
     out="$(client_query crunchy-demo postgres:16 "PGPASSWORD=$pw" -- \
       psql -h proxysql -p 6133 -U app -d app -tAc "SELECT current_database()")"
-    echo "$out" | grep -qx app || die "psql through ProxySQL did not return 'app': '$out'"
+    grep -qx app <<<"$out" || die "psql through ProxySQL did not return 'app': '$out'"
     ok "psql through ProxySQL :6133 returned '$out'"
     ;;
 
