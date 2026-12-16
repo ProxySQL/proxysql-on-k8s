@@ -28,6 +28,9 @@ jobs:
   # --------------------------------------------------------------------------
   charts:
     name: release / charts
+    # Publish charts only after the image they default to has been pushed and
+    # verified pullable without credentials.
+    needs: image
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -103,3 +106,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # GHCR creates a package as private on its first push, and the chart's
+      # default image has no imagePullSecrets: fail the release (and, through
+      # `charts: needs: image`, skip chart publication) when an image just
+      # pushed cannot be pulled anonymously. Checks every reference
+      # metadata-action pushed, which may differ from the raw git tag (it
+      # rewrites `+` to `-`).
+      - name: verify image is publicly pullable
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r ref; do
+            if [[ -n "$ref" ]]; then
+              hack/verify-public-image.sh "$ref"
+            fi
+          done <<< "$TAGS"
