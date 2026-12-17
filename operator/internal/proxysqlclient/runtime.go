@@ -355,6 +355,11 @@ func replicationClasses(pairs []MySQLReplicationHostgroup, clusterTables ...[]My
 	}
 	for _, rows := range clusterTables {
 		for _, h := range rows {
+			// An inactive row has no monitor moving servers, so its
+			// hostgroups keep exact placement.
+			if h.Active != nil && !*h.Active {
+				continue
+			}
 			union(h.WriterHostgroup, h.BackupWriterHostgroup)
 			union(h.WriterHostgroup, h.ReaderHostgroup)
 			union(h.WriterHostgroup, h.OfflineHostgroup)

@@ -226,6 +226,33 @@ func TestDrift_ClusterHostgroups_MissingAndExtraAreDrift(t *testing.T) {
 	}
 }
 
+// An inactive row has no monitor, so a server moved within it is drift and
+// the reconcile must restore the declared placement.
+func TestDrift_ClusterHostgroups_InactiveRowKeepsExactPlacement(t *testing.T) {
+	for _, tc := range clusterHostgroupTables {
+		t.Run(tc.table, func(t *testing.T) {
+			inactive := false
+			d := clusterDesired(func(d *Desired, r []MySQLClusterHostgroup) {
+				r[0].Active = &inactive
+				tc.set(d, r)
+			})
+			rs := &RuntimeState{MySQLServers: map[string]string{
+				"20:db-0:3306": "ONLINE", // writer moved to the reader hostgroup
+				"20:db-1:3306": "ONLINE",
+				"20:db-2:3306": "ONLINE",
+				"99:solo:3306": "ONLINE",
+			}}
+			want := []string{
+				"mysql_servers: extra 20:db-0:3306",
+				"mysql_servers: missing 10:db-0:3306",
+			}
+			if diffs := d.Drift(rs); !reflect.DeepEqual(diffs, want) {
+				t.Errorf("Drift = %v, want %v", diffs, want)
+			}
+		})
+	}
+}
+
 // Rows sharing a hostgroup with an async replication pair chain into one
 // class, as pairs do among themselves.
 func TestReplicationClasses_ClusterRowsJoinAndChain(t *testing.T) {

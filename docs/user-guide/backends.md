@@ -175,7 +175,8 @@ trigger a re-push. Galera and Group Replication backends work the same
 way through `mysqlGaleraHostgroups` and `mysqlGroupReplicationHostgroups`:
 all four hostgroups of a row (writer, backup writer, reader, offline) form
 one class, so the Galera or Group Replication monitor moving a node among
-them is not drift. Hostgroups not covered by any pair or row keep exact
+them is not drift. A row with `active: false` has no monitor, so its
+hostgroups are not joined. Hostgroups not covered by any pair or active row keep exact
 placement enforcement (without a pair, nothing may legitimately move a
 server), and `pgsqlServers` are always exact — this operator exposes no
 PostgreSQL replication-hostgroup field. If you configure pgsql

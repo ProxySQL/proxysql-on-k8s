@@ -166,7 +166,7 @@ attribute is an explicit `mysqlServers[].status` of `OFFLINE_SOFT` /
 `OFFLINE_HARD` (see
 [admin-tables.md](admin-tables.md#drift-detection-coverage)). Server keys are additionally
 **membership-aware**: hostgroups joined by a `mysqlReplicationHostgroups`
-pair, or by a `mysqlGaleraHostgroups` / `mysqlGroupReplicationHostgroups`
+pair, or by an active `mysqlGaleraHostgroups` / `mysqlGroupReplicationHostgroups`
 row, compare as one equivalence class, so the monitor moving a server
 between those hostgroups is not drift — only
 a server missing from every hostgroup of its pair, or an unknown extra

@@ -249,7 +249,7 @@ back **identity keys only** from the `runtime_*` tables and compares:
 
 | Table | In drift detection | Compared key |
 |---|---|---|
-| `runtime_mysql_servers` | yes | `hostgroup_id:hostname:port` — membership-aware: hostgroups joined by a `mysqlReplicationHostgroups` pair, or by a `mysqlGaleraHostgroups` / `mysqlGroupReplicationHostgroups` row (all four of its hostgroups), compare as one equivalence class, so a server in any hostgroup of its class is present (status counted for `shunnedBackends`; compared only for servers whose spec sets an explicit `OFFLINE_*` `status` — see notes) |
+| `runtime_mysql_servers` | yes | `hostgroup_id:hostname:port` — membership-aware: hostgroups joined by a `mysqlReplicationHostgroups` pair, or by an active `mysqlGaleraHostgroups` / `mysqlGroupReplicationHostgroups` row (all four of its hostgroups; `active: false` rows join nothing), compare as one equivalence class, so a server in any hostgroup of its class is present (status counted for `shunnedBackends`; compared only for servers whose spec sets an explicit `OFFLINE_*` `status` — see notes) |
 | `runtime_mysql_users` | yes | `username` (DISTINCT — runtime holds frontend + backend rows per user) |
 | `runtime_mysql_query_rules` | yes | `rule_id` |
 | `runtime_pgsql_servers` | yes | `hostgroup_id:hostname:port` |
