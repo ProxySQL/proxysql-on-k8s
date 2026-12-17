@@ -129,6 +129,60 @@ func TestSync_ClusterHostgroups_DeletedAndWrittenBeforeMySQLServersLoad(t *testi
 	}
 }
 
+// Rows that collide across rows (here: a shared reader hostgroup, as Union can
+// produce from two individually valid configs) are rejected before the DELETE,
+// so the previous rows survive and the shared LOAD does not empty runtime.
+func TestSync_ClusterHostgroups_CrossRowCollisionKeepsPreviousRows(t *testing.T) {
+	for _, tc := range clusterHostgroupTables {
+		t.Run(tc.table, func(t *testing.T) {
+			rec := &recorder{}
+			d := &Desired{}
+			tc.set(d, []MySQLClusterHostgroup{
+				{WriterHostgroup: 10, BackupWriterHostgroup: 11, ReaderHostgroup: 20, OfflineHostgroup: 30},
+				{WriterHostgroup: 40, BackupWriterHostgroup: 41, ReaderHostgroup: 20, OfflineHostgroup: 60},
+			})
+			err := Sync(context.Background(), rec, d)
+			if err == nil || !strings.Contains(err.Error(), tc.table) || !strings.Contains(err.Error(), "reader_hostgroup 20") {
+				t.Fatalf("Sync err = %v, want a %s reader_hostgroup 20 collision", err, tc.table)
+			}
+			if rec.seen("DELETE FROM "+tc.table) || rec.seen("INSERT INTO "+tc.table) {
+				t.Errorf("a rejected set must not touch %s; queries=%v", tc.table, rec.queries)
+			}
+		})
+	}
+}
+
+func TestValidateClusterHostgroupsUnique(t *testing.T) {
+	row := func(w, b, r, o int32) MySQLClusterHostgroup {
+		return MySQLClusterHostgroup{WriterHostgroup: w, BackupWriterHostgroup: b, ReaderHostgroup: r, OfflineHostgroup: o}
+	}
+	cases := []struct {
+		name string
+		rows []MySQLClusterHostgroup
+		want string
+	}{
+		{"empty", nil, ""},
+		{"distinct", []MySQLClusterHostgroup{row(10, 11, 20, 30), row(40, 41, 50, 60)}, ""},
+		{"backup writer", []MySQLClusterHostgroup{row(10, 11, 20, 30), row(40, 11, 50, 60)}, "backup_writer_hostgroup 11"},
+		{"reader", []MySQLClusterHostgroup{row(10, 11, 20, 30), row(40, 41, 20, 60)}, "reader_hostgroup 20"},
+		{"offline", []MySQLClusterHostgroup{row(10, 11, 20, 30), row(40, 41, 50, 30)}, "offline_hostgroup 30"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateClusterHostgroupsUnique(tc.rows)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("err = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to name %q", err, tc.want)
+			}
+		})
+	}
+}
+
 // With the AWS plugin owning the MySQL server category, neither table is
 // touched, and the native filter drops their intent.
 func TestSync_ClusterHostgroups_AWSDBProxyOwnsThem(t *testing.T) {

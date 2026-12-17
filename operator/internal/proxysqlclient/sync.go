@@ -187,6 +187,12 @@ func syncMySQLReplicationHostgroups(ctx context.Context, c Executor, d *Desired)
 // syncMySQLClusterHostgroups writes one of the two monitor-driven hostgroup
 // tables; ProxySQL 3.x gives both the same columns.
 func syncMySQLClusterHostgroups(ctx context.Context, c Executor, table string, rows []MySQLClusterHostgroup) error {
+	// Validate before the DELETE: a rejected INSERT would otherwise leave the
+	// table empty, and the shared LOAD MYSQL SERVERS that still runs would
+	// push that empty table to runtime and stop the cluster monitor.
+	if err := validateClusterHostgroupsUnique(rows); err != nil {
+		return err
+	}
 	if err := c.Exec(ctx, "DELETE FROM "+table); err != nil {
 		return err
 	}
@@ -210,6 +216,35 @@ func syncMySQLClusterHostgroups(ctx context.Context, c Executor, table string, r
 		)
 	}
 	return c.Exec(ctx, b.String())
+}
+
+// validateClusterHostgroupsUnique enforces ProxySQL's cross-row UNIQUE
+// constraints on mysql_galera_hostgroups and
+// mysql_group_replication_hostgroups (writer_hostgroup is the primary key;
+// reader, offline and backup writer hostgroups are each UNIQUE). The CRD only
+// validates within a row, and Union can merge two valid configs into a
+// colliding set.
+func validateClusterHostgroupsUnique(rows []MySQLClusterHostgroup) error {
+	cols := []struct {
+		name string
+		get  func(MySQLClusterHostgroup) int32
+	}{
+		{"writer_hostgroup", func(h MySQLClusterHostgroup) int32 { return h.WriterHostgroup }},
+		{"backup_writer_hostgroup", func(h MySQLClusterHostgroup) int32 { return h.BackupWriterHostgroup }},
+		{"reader_hostgroup", func(h MySQLClusterHostgroup) int32 { return h.ReaderHostgroup }},
+		{"offline_hostgroup", func(h MySQLClusterHostgroup) int32 { return h.OfflineHostgroup }},
+	}
+	for _, col := range cols {
+		owner := make(map[int32]int32, len(rows))
+		for _, h := range rows {
+			v := col.get(h)
+			if w, dup := owner[v]; dup {
+				return fmt.Errorf("%s %d is used by the rows with writer_hostgroup %d and %d; it must be unique across rows", col.name, v, w, h.WriterHostgroup)
+			}
+			owner[v] = h.WriterHostgroup
+		}
+	}
+	return nil
 }
 
 // ---- mysql_hostgroup_attributes ----

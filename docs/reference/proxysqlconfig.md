@@ -182,7 +182,7 @@ column default (shown in the Default column). Both tables are loaded with
 | `active` | `*bool` | unset → SQL `1` | — | Enables the row. |
 | `maxWriters` | `*int32` | unset → SQL `1` | min 0 | Servers kept in the writer hostgroup. |
 | `writerIsAlsoReader` | `*int32` | unset → SQL `0` | enum: 0, 1, 2 | 0 writers are not readers, 1 writers and backup writers are also readers, 2 only backup writers are also readers. |
-| `maxTransactionsBehind` | `*int32` | unset → SQL `0` | min 0 | Move a node to the offline hostgroup when it lags by more than this many transactions (0 = off). |
+| `maxTransactionsBehind` | `*int32` | unset → SQL `0` | min 0 | Lag threshold in transactions; 0 does not turn the check off. Galera: a read-only node whose `wsrep_local_recv_queue` exceeds it moves to the offline hostgroup. Group Replication: a node behind by more than it for `mysql-monitor_groupreplication_max_transactions_behind_count` checks is SHUNNED and stays in its hostgroup. |
 | `comment` | `string` | `''` | — | Free text. |
 
 Row-level validation (CEL) mirrors ProxySQL's CHECK constraints: the four

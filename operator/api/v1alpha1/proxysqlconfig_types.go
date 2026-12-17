@@ -371,8 +371,12 @@ type MySQLClusterHostgroup struct {
 	// +optional
 	// +kubebuilder:validation:Enum=0;1;2
 	WriterIsAlsoReader *int32 `json:"writerIsAlsoReader,omitempty"`
-	// MaxTransactionsBehind moves a node to the offline hostgroup when it
-	// lags by more than this many transactions (0 = off, ProxySQL default).
+	// MaxTransactionsBehind is the lag threshold in transactions (ProxySQL
+	// default 0). Zero does not turn the check off. Galera: a read-only node
+	// whose wsrep_local_recv_queue exceeds it moves to the offline hostgroup.
+	// Group Replication: a node behind by more than it for
+	// mysql-monitor_groupreplication_max_transactions_behind_count checks is
+	// SHUNNED; it stays in its hostgroup.
 	// Maps to max_transactions_behind.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
