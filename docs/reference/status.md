@@ -166,13 +166,15 @@ attribute is an explicit `mysqlServers[].status` of `OFFLINE_SOFT` /
 `OFFLINE_HARD` (see
 [admin-tables.md](admin-tables.md#drift-detection-coverage)). Server keys are additionally
 **membership-aware**: hostgroups joined by a `mysqlReplicationHostgroups`
-pair compare as one equivalence class, so the `read_only` monitor moving a
-server between the pair's writer and reader hostgroups is not drift — only
+pair, or by an active `mysqlGaleraHostgroups` / `mysqlGroupReplicationHostgroups`
+row, compare as one equivalence class, so the monitor moving a server
+between those hostgroups is not drift — only
 a server missing from every hostgroup of its pair, or an unknown extra
 server, triggers a re-push
 (see [Backends](../user-guide/backends.md#drift-detection-and-replication-hostgroups)).
 Tables excluded from drift
-detection (`mysql_replication_hostgroups`, `mysql_hostgroup_attributes`,
+detection (`mysql_replication_hostgroups`, `mysql_galera_hostgroups`,
+`mysql_group_replication_hostgroups`, `mysql_hostgroup_attributes`,
 `proxysql_servers`, variables) are still re-asserted whenever any drift
 triggers a push, because Sync always writes every table — see
 [admin-tables.md](admin-tables.md#drift-detection-coverage).

@@ -28,9 +28,10 @@ Properties:
   remaining sections are still attempted; previously applied sections stay
   applied. The first error is what surfaces in the `Degraded`/`SyncErrors`
   condition message (per-replica errors are aggregated).
-- **Shared LOAD for the servers group**: `mysql_replication_hostgroups` and
+- **Shared LOAD for the servers group**: `mysql_replication_hostgroups`,
+  `mysql_galera_hostgroups`, `mysql_group_replication_hostgroups` and
   `mysql_hostgroup_attributes` are loaded to runtime together with
-  `mysql_servers` — all three tables are written first, then a single
+  `mysql_servers` — all five tables are written first, then a single
   `LOAD MYSQL SERVERS TO RUNTIME; SAVE MYSQL SERVERS TO DISK` applies them
   (verified live: runtime rows appear only after LOAD MYSQL SERVERS).
 - Query-rule rows are inserted in ascending `rule_id` order (deterministic
@@ -42,7 +43,7 @@ Properties:
 
 | Section | Tables written before it |
 |---|---|
-| `MYSQL SERVERS` | `mysql_servers`, `mysql_replication_hostgroups`, `mysql_hostgroup_attributes` |
+| `MYSQL SERVERS` | `mysql_servers`, `mysql_replication_hostgroups`, `mysql_galera_hostgroups`, `mysql_group_replication_hostgroups`, `mysql_hostgroup_attributes` |
 | `MYSQL USERS` | `mysql_users` |
 | `MYSQL QUERY RULES` | `mysql_query_rules` |
 | `PGSQL SERVERS` | `pgsql_servers` |
@@ -89,6 +90,22 @@ spec field.
 | `writerHostgroup` | `writer_hostgroup` | required |
 | `readerHostgroup` | `reader_hostgroup` | required |
 | `checkType` | `check_type` | `'read_only'` |
+| `comment` | `comment` | `''` |
+
+### mysql_galera_hostgroups and mysql_group_replication_hostgroups
+
+Same columns in both tables (verified on `proxysql/proxysql:3.0` = 3.0.13).
+
+| API field (`mysqlGaleraHostgroups[]` / `mysqlGroupReplicationHostgroups[]`) | Column | SQL when unset |
+|---|---|---|
+| `writerHostgroup` | `writer_hostgroup` | required |
+| `backupWriterHostgroup` | `backup_writer_hostgroup` | required |
+| `readerHostgroup` | `reader_hostgroup` | required |
+| `offlineHostgroup` | `offline_hostgroup` | required |
+| `active` | `active` | `1` |
+| `maxWriters` | `max_writers` | `1` |
+| `writerIsAlsoReader` | `writer_is_also_reader` | `0` |
+| `maxTransactionsBehind` | `max_transactions_behind` | `0` |
 | `comment` | `comment` | `''` |
 
 ### mysql_hostgroup_attributes
@@ -232,13 +249,14 @@ back **identity keys only** from the `runtime_*` tables and compares:
 
 | Table | In drift detection | Compared key |
 |---|---|---|
-| `runtime_mysql_servers` | yes | `hostgroup_id:hostname:port` — membership-aware: hostgroups joined by a `mysqlReplicationHostgroups` pair compare as one equivalence class, so a server in either hostgroup of its pair is present (status counted for `shunnedBackends`; compared only for servers whose spec sets an explicit `OFFLINE_*` `status` — see notes) |
+| `runtime_mysql_servers` | yes | `hostgroup_id:hostname:port` — membership-aware: hostgroups joined by a `mysqlReplicationHostgroups` pair, or by an active `mysqlGaleraHostgroups` / `mysqlGroupReplicationHostgroups` row (all four of its hostgroups; `active: false` rows join nothing), compare as one equivalence class, so a server in any hostgroup of its class is present (status counted for `shunnedBackends`; compared only for servers whose spec sets an explicit `OFFLINE_*` `status` — see notes) |
 | `runtime_mysql_users` | yes | `username` (DISTINCT — runtime holds frontend + backend rows per user) |
 | `runtime_mysql_query_rules` | yes | `rule_id` |
 | `runtime_pgsql_servers` | yes | `hostgroup_id:hostname:port` |
 | `runtime_pgsql_users` | yes | `username` (DISTINCT) |
 | `runtime_pgsql_query_rules` | yes | `rule_id` |
 | `mysql_replication_hostgroups` | **no** | loaded/saved with mysql_servers, so the realistic external mutation (a wiped servers table) is already caught |
+| `mysql_galera_hostgroups`, `mysql_group_replication_hostgroups` | **no** | same reasoning |
 | `mysql_hostgroup_attributes` | **no** | same reasoning |
 | `proxysql_servers` | **no** | peer topology; re-asserted on every push (auto-populated when the spec list is empty) and self-healed by ProxySQL Cluster sync |
 | `global_variables` | **no** | re-asserted on every actual push |
@@ -271,7 +289,10 @@ Notes:
   the hostgroups of a `mysqlReplicationHostgroups` pair, monitor-driven
   moves (`read_only` demotion, failover promotion, writer-is-also-reader
   mirroring) are not drift; a server missing from every hostgroup of its
-  pair, or an unknown server, is. Pairs sharing a hostgroup chain into one
+  pair, or an unknown server, is. The same holds for the four hostgroups of
+  a `mysqlGaleraHostgroups` / `mysqlGroupReplicationHostgroups` row: the
+  monitor moving a node to the backup writer, reader or offline hostgroup
+  is not drift. Pairs and rows sharing a hostgroup chain into one
   equivalence class. Hostgroups outside every pair — and all
   `pgsql_servers` — keep exact-placement comparison.
 - Passwords are never read back; the read-back queries select identity

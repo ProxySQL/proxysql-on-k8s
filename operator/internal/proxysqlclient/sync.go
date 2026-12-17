@@ -56,11 +56,19 @@ func SyncWithAWSDBProxy(ctx context.Context, c Executor, d *Desired, awsDBProxy 
 		steps = append(steps,
 			syncStep{name: "mysql_servers", run: func() error { return syncMySQLServers(ctx, c, d) }},
 			syncStep{name: "mysql_replication_hostgroups", run: func() error { return syncMySQLReplicationHostgroups(ctx, c, d) }},
+			syncStep{name: "mysql_galera_hostgroups", run: func() error {
+				return syncMySQLClusterHostgroups(ctx, c, "mysql_galera_hostgroups", d.MySQLGaleraHostgroups)
+			}},
+			syncStep{name: "mysql_group_replication_hostgroups", run: func() error {
+				return syncMySQLClusterHostgroups(ctx, c, "mysql_group_replication_hostgroups", d.MySQLGroupReplicationHostgroups)
+			}},
 			syncStep{name: "mysql_hostgroup_attributes", run: func() error { return syncMySQLHostgroupAttributes(ctx, c, d) }},
-			// mysql_replication_hostgroups and mysql_hostgroup_attributes are
-			// loaded with mysql_servers (verified live: runtime rows appear only
-			// after LOAD MYSQL SERVERS TO RUNTIME); apply the LOAD/SAVE only once
-			// after all three tables are written.
+			// mysql_replication_hostgroups, mysql_galera_hostgroups,
+			// mysql_group_replication_hostgroups and mysql_hostgroup_attributes
+			// are loaded with mysql_servers (verified live: runtime rows appear
+			// only after LOAD MYSQL SERVERS TO RUNTIME; the galera and group
+			// replication tables on proxysql/proxysql:3.0 = 3.0.13); apply the
+			// LOAD/SAVE only once after all five tables are written.
 			syncStep{name: "mysql_servers_apply", run: func() error { return loadSave(ctx, c, "MYSQL SERVERS") }},
 
 			syncStep{name: "mysql_users", run: func() error { return syncMySQLUsers(ctx, c, d) }},
@@ -172,6 +180,71 @@ func syncMySQLReplicationHostgroups(ctx context.Context, c Executor, d *Desired)
 		fmt.Fprintf(&b, "(%d,%d,%s,%s)", h.WriterHostgroup, h.ReaderHostgroup, quote(check), quote(h.Comment))
 	}
 	return c.Exec(ctx, b.String())
+}
+
+// ---- mysql_galera_hostgroups / mysql_group_replication_hostgroups ----
+
+// syncMySQLClusterHostgroups writes one of the two monitor-driven hostgroup
+// tables; ProxySQL 3.x gives both the same columns.
+func syncMySQLClusterHostgroups(ctx context.Context, c Executor, table string, rows []MySQLClusterHostgroup) error {
+	// Validate before the DELETE: a rejected INSERT would otherwise leave the
+	// table empty, and the shared LOAD MYSQL SERVERS that still runs would
+	// push that empty table to runtime and stop the cluster monitor.
+	if err := validateClusterHostgroupsUnique(rows); err != nil {
+		return err
+	}
+	if err := c.Exec(ctx, "DELETE FROM "+table); err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString("INSERT INTO " + table + " (writer_hostgroup,backup_writer_hostgroup,reader_hostgroup," +
+		"offline_hostgroup,active,max_writers,writer_is_also_reader,max_transactions_behind,comment) VALUES ")
+	for i, h := range rows {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, "(%d,%d,%d,%d,%s,%s,%s,%s,%s)",
+			h.WriterHostgroup, h.BackupWriterHostgroup, h.ReaderHostgroup, h.OfflineHostgroup,
+			defBoolAsInt(h.Active, true),         // NOT NULL DEFAULT 1
+			defInt32(h.MaxWriters, 1),            // NOT NULL DEFAULT 1
+			defInt32(h.WriterIsAlsoReader, 0),    // 0|1|2, NOT NULL DEFAULT 0
+			defInt32(h.MaxTransactionsBehind, 0), // NOT NULL DEFAULT 0
+			quote(h.Comment),
+		)
+	}
+	return c.Exec(ctx, b.String())
+}
+
+// validateClusterHostgroupsUnique enforces ProxySQL's cross-row UNIQUE
+// constraints on mysql_galera_hostgroups and
+// mysql_group_replication_hostgroups (writer_hostgroup is the primary key;
+// reader, offline and backup writer hostgroups are each UNIQUE). The CRD only
+// validates within a row, and Union can merge two valid configs into a
+// colliding set.
+func validateClusterHostgroupsUnique(rows []MySQLClusterHostgroup) error {
+	cols := []struct {
+		name string
+		get  func(MySQLClusterHostgroup) int32
+	}{
+		{"writer_hostgroup", func(h MySQLClusterHostgroup) int32 { return h.WriterHostgroup }},
+		{"backup_writer_hostgroup", func(h MySQLClusterHostgroup) int32 { return h.BackupWriterHostgroup }},
+		{"reader_hostgroup", func(h MySQLClusterHostgroup) int32 { return h.ReaderHostgroup }},
+		{"offline_hostgroup", func(h MySQLClusterHostgroup) int32 { return h.OfflineHostgroup }},
+	}
+	for _, col := range cols {
+		owner := make(map[int32]int32, len(rows))
+		for _, h := range rows {
+			v := col.get(h)
+			if w, dup := owner[v]; dup {
+				return fmt.Errorf("%s %d is used by the rows with writer_hostgroup %d and %d; it must be unique across rows", col.name, v, w, h.WriterHostgroup)
+			}
+			owner[v] = h.WriterHostgroup
+		}
+	}
+	return nil
 }
 
 // ---- mysql_hostgroup_attributes ----

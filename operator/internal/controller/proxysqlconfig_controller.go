@@ -418,6 +418,8 @@ func (r *ProxySQLConfigReconciler) configToDesired(ctx context.Context, cfg *pro
 			CheckType: h.CheckType, Comment: h.Comment,
 		})
 	}
+	d.MySQLGaleraHostgroups = clusterHostgroups(cfg.Spec.MySQLGaleraHostgroups)
+	d.MySQLGroupReplicationHostgroups = clusterHostgroups(cfg.Spec.MySQLGroupReplicationHostgroups)
 	for _, a := range cfg.Spec.MySQLHostgroupAttributes {
 		d.MySQLHostgroupAttributes = append(d.MySQLHostgroupAttributes, proxysqlclient.MySQLHostgroupAttributes{
 			Hostgroup:           a.Hostgroup,
@@ -1043,4 +1045,23 @@ func configReferencesSecret(c *proxysqlv1alpha1.ProxySQLConfig, name string) boo
 		}
 	}
 	return false
+}
+
+// clusterHostgroups converts mysqlGaleraHostgroups / mysqlGroupReplicationHostgroups
+// spec rows to their resolved form. It returns nil for an empty spec so the
+// sync fingerprint of a config that never sets either field is unchanged.
+func clusterHostgroups(rows []proxysqlv1alpha1.MySQLClusterHostgroup) []proxysqlclient.MySQLClusterHostgroup {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]proxysqlclient.MySQLClusterHostgroup, 0, len(rows))
+	for _, h := range rows {
+		out = append(out, proxysqlclient.MySQLClusterHostgroup{
+			WriterHostgroup: h.WriterHostgroup, BackupWriterHostgroup: h.BackupWriterHostgroup,
+			ReaderHostgroup: h.ReaderHostgroup, OfflineHostgroup: h.OfflineHostgroup,
+			Active: h.Active, MaxWriters: h.MaxWriters, WriterIsAlsoReader: h.WriterIsAlsoReader,
+			MaxTransactionsBehind: h.MaxTransactionsBehind, Comment: h.Comment,
+		})
+	}
+	return out
 }

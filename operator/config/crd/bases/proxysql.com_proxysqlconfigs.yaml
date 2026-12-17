@@ -83,6 +83,185 @@ spec:
                 - message: clusterRef is immutable; delete and recreate the ProxySQLConfig
                     to target another cluster
                   rule: self == oldSelf
+              mysqlGaleraHostgroups:
+                description: |-
+                  MySQLGaleraHostgroups maps to mysql_galera_hostgroups: ProxySQL's
+                  Galera monitor (wsrep state) moves servers among the writer, backup
+                  writer, reader and offline hostgroups of each row.
+                items:
+                  description: |-
+                    MySQLClusterHostgroup maps to a row in mysql_galera_hostgroups or
+                    mysql_group_replication_hostgroups; ProxySQL 3.x gives both tables the
+                    same columns. Unset optional fields fall back to ProxySQL's column
+                    defaults. The four hostgroups of a row must be distinct, and across rows
+                    of one table ProxySQL also requires readerHostgroup, offlineHostgroup and
+                    backupWriterHostgroup to be unique.
+                  properties:
+                    active:
+                      description: Active enables the row. Maps to active; ProxySQL
+                        default true.
+                      type: boolean
+                    backupWriterHostgroup:
+                      description: BackupWriterHostgroup receives writers beyond maxWriters.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    comment:
+                      type: string
+                    maxTransactionsBehind:
+                      description: |-
+                        MaxTransactionsBehind is the lag threshold in transactions (ProxySQL
+                        default 0). Zero does not turn the check off. Galera: a read-only node
+                        whose wsrep_local_recv_queue exceeds it moves to the offline hostgroup.
+                        Group Replication: a node behind by more than it for
+                        mysql-monitor_groupreplication_max_transactions_behind_count checks is
+                        SHUNNED; it stays in its hostgroup.
+                        Maps to max_transactions_behind.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    maxWriters:
+                      description: |-
+                        MaxWriters caps the servers kept in the writer hostgroup; the rest go
+                        to the backup writer hostgroup. Maps to max_writers; ProxySQL default 1.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    offlineHostgroup:
+                      description: OfflineHostgroup receives servers the monitor finds
+                        unhealthy.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    readerHostgroup:
+                      description: ReaderHostgroup must be greater than 0 (ProxySQL
+                        CHECK constraint).
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    writerHostgroup:
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    writerIsAlsoReader:
+                      description: |-
+                        WriterIsAlsoReader: 0 = writers are not readers (ProxySQL default),
+                        1 = writers and backup writers are also in the reader hostgroup,
+                        2 = only backup writers are also in the reader hostgroup.
+                        Maps to writer_is_also_reader.
+                      enum:
+                      - 0
+                      - 1
+                      - 2
+                      format: int32
+                      type: integer
+                  required:
+                  - backupWriterHostgroup
+                  - offlineHostgroup
+                  - readerHostgroup
+                  - writerHostgroup
+                  type: object
+                  x-kubernetes-validations:
+                  - message: writerHostgroup, backupWriterHostgroup, readerHostgroup
+                      and offlineHostgroup must all be different
+                    rule: self.writerHostgroup != self.backupWriterHostgroup && self.writerHostgroup
+                      != self.readerHostgroup && self.writerHostgroup != self.offlineHostgroup
+                      && self.backupWriterHostgroup != self.readerHostgroup && self.backupWriterHostgroup
+                      != self.offlineHostgroup && self.readerHostgroup != self.offlineHostgroup
+                type: array
+                x-kubernetes-list-map-keys:
+                - writerHostgroup
+                x-kubernetes-list-type: map
+              mysqlGroupReplicationHostgroups:
+                description: |-
+                  MySQLGroupReplicationHostgroups maps to
+                  mysql_group_replication_hostgroups: ProxySQL's Group Replication
+                  monitor moves servers among the writer, backup writer, reader and
+                  offline hostgroups of each row.
+                items:
+                  description: |-
+                    MySQLClusterHostgroup maps to a row in mysql_galera_hostgroups or
+                    mysql_group_replication_hostgroups; ProxySQL 3.x gives both tables the
+                    same columns. Unset optional fields fall back to ProxySQL's column
+                    defaults. The four hostgroups of a row must be distinct, and across rows
+                    of one table ProxySQL also requires readerHostgroup, offlineHostgroup and
+                    backupWriterHostgroup to be unique.
+                  properties:
+                    active:
+                      description: Active enables the row. Maps to active; ProxySQL
+                        default true.
+                      type: boolean
+                    backupWriterHostgroup:
+                      description: BackupWriterHostgroup receives writers beyond maxWriters.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    comment:
+                      type: string
+                    maxTransactionsBehind:
+                      description: |-
+                        MaxTransactionsBehind is the lag threshold in transactions (ProxySQL
+                        default 0). Zero does not turn the check off. Galera: a read-only node
+                        whose wsrep_local_recv_queue exceeds it moves to the offline hostgroup.
+                        Group Replication: a node behind by more than it for
+                        mysql-monitor_groupreplication_max_transactions_behind_count checks is
+                        SHUNNED; it stays in its hostgroup.
+                        Maps to max_transactions_behind.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    maxWriters:
+                      description: |-
+                        MaxWriters caps the servers kept in the writer hostgroup; the rest go
+                        to the backup writer hostgroup. Maps to max_writers; ProxySQL default 1.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    offlineHostgroup:
+                      description: OfflineHostgroup receives servers the monitor finds
+                        unhealthy.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    readerHostgroup:
+                      description: ReaderHostgroup must be greater than 0 (ProxySQL
+                        CHECK constraint).
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    writerHostgroup:
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    writerIsAlsoReader:
+                      description: |-
+                        WriterIsAlsoReader: 0 = writers are not readers (ProxySQL default),
+                        1 = writers and backup writers are also in the reader hostgroup,
+                        2 = only backup writers are also in the reader hostgroup.
+                        Maps to writer_is_also_reader.
+                      enum:
+                      - 0
+                      - 1
+                      - 2
+                      format: int32
+                      type: integer
+                  required:
+                  - backupWriterHostgroup
+                  - offlineHostgroup
+                  - readerHostgroup
+                  - writerHostgroup
+                  type: object
+                  x-kubernetes-validations:
+                  - message: writerHostgroup, backupWriterHostgroup, readerHostgroup
+                      and offlineHostgroup must all be different
+                    rule: self.writerHostgroup != self.backupWriterHostgroup && self.writerHostgroup
+                      != self.readerHostgroup && self.writerHostgroup != self.offlineHostgroup
+                      && self.backupWriterHostgroup != self.readerHostgroup && self.backupWriterHostgroup
+                      != self.offlineHostgroup && self.readerHostgroup != self.offlineHostgroup
+                type: array
+                x-kubernetes-list-map-keys:
+                - writerHostgroup
+                x-kubernetes-list-type: map
               mysqlHostgroupAttributes:
                 items:
                   description: |-
