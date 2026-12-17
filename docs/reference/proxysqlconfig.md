@@ -38,6 +38,8 @@ admission (and server-side apply merges per-key):
 | `mysqlUsers` | `username` |
 | `mysqlQueryRules` | `ruleId` |
 | `mysqlReplicationHostgroups` | `writerHostgroup` |
+| `mysqlGaleraHostgroups` | `writerHostgroup` |
+| `mysqlGroupReplicationHostgroups` | `writerHostgroup` |
 | `mysqlHostgroupAttributes` | `hostgroup` |
 | `pgsqlServers` | `hostgroup`, `hostname`, `port` |
 | `pgsqlUsers` | `username` |
@@ -161,6 +163,33 @@ based on the backend's read-only state.
 | `readerHostgroup` | `int32` | — | required | Hostgroup for read-only servers. |
 | `checkType` | `string` | `read_only` (CRD; sync also falls back to `read_only`) | enum: `read_only`, `innodb_read_only`, `super_read_only`, `read_only\|innodb_read_only`, `read_only&innodb_read_only` | Which backend variable(s) the monitor checks. |
 | `comment` | `string` | `''` | — | Free text. |
+
+### mysqlGaleraHostgroups and mysqlGroupReplicationHostgroups
+
+Map to `mysql_galera_hostgroups` and `mysql_group_replication_hostgroups` —
+automatic placement driven by ProxySQL's Galera (wsrep state) and Group
+Replication monitors. ProxySQL 3.x gives both tables the same columns, so
+both fields take the same row type. Unset optional fields emit the ProxySQL
+column default (shown in the Default column). Both tables are loaded with
+`mysql_servers` (see [admin-tables.md](admin-tables.md)).
+
+| Field | Type | Default | Validation | Description |
+|---|---|---|---|---|
+| `writerHostgroup` | `int32` | — | required (map key), min 0 | Hostgroup for the active writer(s). |
+| `backupWriterHostgroup` | `int32` | — | required, min 0 | Writers beyond `maxWriters`. |
+| `readerHostgroup` | `int32` | — | required, min 1 | Hostgroup for readers. |
+| `offlineHostgroup` | `int32` | — | required, min 0 | Nodes the monitor finds unhealthy. |
+| `active` | `*bool` | unset → SQL `1` | — | Enables the row. |
+| `maxWriters` | `*int32` | unset → SQL `1` | min 0 | Servers kept in the writer hostgroup. |
+| `writerIsAlsoReader` | `*int32` | unset → SQL `0` | enum: 0, 1, 2 | 0 writers are not readers, 1 writers and backup writers are also readers, 2 only backup writers are also readers. |
+| `maxTransactionsBehind` | `*int32` | unset → SQL `0` | min 0 | Move a node to the offline hostgroup when it lags by more than this many transactions (0 = off). |
+| `comment` | `string` | `''` | — | Free text. |
+
+Row-level validation (CEL) mirrors ProxySQL's CHECK constraints: the four
+hostgroups of a row must all differ. Across rows of one table ProxySQL also
+requires `readerHostgroup`, `offlineHostgroup` and `backupWriterHostgroup` to
+be unique; that is not checked at admission, and a violating spec fails the
+table's INSERT on sync (surfaced in the `Degraded` condition).
 
 ### mysqlHostgroupAttributes
 
