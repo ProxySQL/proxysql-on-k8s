@@ -24,7 +24,8 @@ import (
 // ProxySQLConfigSpec is the declarative ProxySQL configuration the operator
 // pushes to a target ProxySQLCluster via its admin port. Fields map 1:1 to
 // the ProxySQL admin tables: mysql_servers, mysql_users, mysql_query_rules,
-// mysql_replication_hostgroups, mysql_hostgroup_attributes, pgsql_servers,
+// mysql_replication_hostgroups, mysql_galera_hostgroups,
+// mysql_group_replication_hostgroups, mysql_hostgroup_attributes, pgsql_servers,
 // pgsql_users, pgsql_query_rules, proxysql_servers, plus admin/mysql/pgsql
 // variables.
 type ProxySQLConfigSpec struct {
@@ -64,6 +65,21 @@ type ProxySQLConfigSpec struct {
 	// +listType=map
 	// +listMapKey=writerHostgroup
 	MySQLReplicationHostgroups []MySQLReplicationHostgroup `json:"mysqlReplicationHostgroups,omitempty"`
+	// MySQLGaleraHostgroups maps to mysql_galera_hostgroups: ProxySQL's
+	// Galera monitor (wsrep state) moves servers among the writer, backup
+	// writer, reader and offline hostgroups of each row.
+	// +optional
+	// +listType=map
+	// +listMapKey=writerHostgroup
+	MySQLGaleraHostgroups []MySQLClusterHostgroup `json:"mysqlGaleraHostgroups,omitempty"`
+	// MySQLGroupReplicationHostgroups maps to
+	// mysql_group_replication_hostgroups: ProxySQL's Group Replication
+	// monitor moves servers among the writer, backup writer, reader and
+	// offline hostgroups of each row.
+	// +optional
+	// +listType=map
+	// +listMapKey=writerHostgroup
+	MySQLGroupReplicationHostgroups []MySQLClusterHostgroup `json:"mysqlGroupReplicationHostgroups,omitempty"`
 	// +optional
 	// +listType=map
 	// +listMapKey=hostgroup
@@ -317,6 +333,50 @@ type MySQLReplicationHostgroup struct {
 	// +kubebuilder:default=read_only
 	// +kubebuilder:validation:Enum=read_only;innodb_read_only;super_read_only;read_only|innodb_read_only;read_only&innodb_read_only
 	CheckType string `json:"checkType,omitempty"`
+	// +optional
+	Comment string `json:"comment,omitempty"`
+}
+
+// MySQLClusterHostgroup maps to a row in mysql_galera_hostgroups or
+// mysql_group_replication_hostgroups; ProxySQL 3.x gives both tables the
+// same columns. Unset optional fields fall back to ProxySQL's column
+// defaults. The four hostgroups of a row must be distinct, and across rows
+// of one table ProxySQL also requires readerHostgroup, offlineHostgroup and
+// backupWriterHostgroup to be unique.
+// +kubebuilder:validation:XValidation:rule="self.writerHostgroup != self.backupWriterHostgroup && self.writerHostgroup != self.readerHostgroup && self.writerHostgroup != self.offlineHostgroup && self.backupWriterHostgroup != self.readerHostgroup && self.backupWriterHostgroup != self.offlineHostgroup && self.readerHostgroup != self.offlineHostgroup",message="writerHostgroup, backupWriterHostgroup, readerHostgroup and offlineHostgroup must all be different"
+type MySQLClusterHostgroup struct {
+	// +kubebuilder:validation:Minimum=0
+	WriterHostgroup int32 `json:"writerHostgroup"`
+	// BackupWriterHostgroup receives writers beyond maxWriters.
+	// +kubebuilder:validation:Minimum=0
+	BackupWriterHostgroup int32 `json:"backupWriterHostgroup"`
+	// ReaderHostgroup must be greater than 0 (ProxySQL CHECK constraint).
+	// +kubebuilder:validation:Minimum=1
+	ReaderHostgroup int32 `json:"readerHostgroup"`
+	// OfflineHostgroup receives servers the monitor finds unhealthy.
+	// +kubebuilder:validation:Minimum=0
+	OfflineHostgroup int32 `json:"offlineHostgroup"`
+	// Active enables the row. Maps to active; ProxySQL default true.
+	// +optional
+	Active *bool `json:"active,omitempty"`
+	// MaxWriters caps the servers kept in the writer hostgroup; the rest go
+	// to the backup writer hostgroup. Maps to max_writers; ProxySQL default 1.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxWriters *int32 `json:"maxWriters,omitempty"`
+	// WriterIsAlsoReader: 0 = writers are not readers (ProxySQL default),
+	// 1 = writers and backup writers are also in the reader hostgroup,
+	// 2 = only backup writers are also in the reader hostgroup.
+	// Maps to writer_is_also_reader.
+	// +optional
+	// +kubebuilder:validation:Enum=0;1;2
+	WriterIsAlsoReader *int32 `json:"writerIsAlsoReader,omitempty"`
+	// MaxTransactionsBehind moves a node to the offline hostgroup when it
+	// lags by more than this many transactions (0 = off, ProxySQL default).
+	// Maps to max_transactions_behind.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxTransactionsBehind *int32 `json:"maxTransactionsBehind,omitempty"`
 	// +optional
 	Comment string `json:"comment,omitempty"`
 }

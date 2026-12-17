@@ -28,6 +28,11 @@ type Desired struct {
 	MySQLQueryRules            []MySQLQueryRule
 	MySQLReplicationHostgroups []MySQLReplicationHostgroup
 	MySQLHostgroupAttributes   []MySQLHostgroupAttributes
+	// The explicit JSON tags with omitempty keep the controller's sync
+	// fingerprint byte-identical for specs that never set these sections,
+	// so upgrading the operator does not force a re-push to every cluster.
+	MySQLGaleraHostgroups           []MySQLClusterHostgroup `json:"MySQLGaleraHostgroups,omitempty"`
+	MySQLGroupReplicationHostgroups []MySQLClusterHostgroup `json:"MySQLGroupReplicationHostgroups,omitempty"`
 
 	PostgreSQLServers    []PostgreSQLServer
 	PostgreSQLUsers      []PostgreSQLUser
@@ -104,6 +109,21 @@ type MySQLReplicationHostgroup struct {
 	ReaderHostgroup int32
 	CheckType       string
 	Comment         string
+}
+
+// MySQLClusterHostgroup is the resolved form of a mysql_galera_hostgroups or
+// mysql_group_replication_hostgroups row (identical columns in ProxySQL 3.x).
+// Unset pointer fields render the column default.
+type MySQLClusterHostgroup struct {
+	WriterHostgroup       int32
+	BackupWriterHostgroup int32
+	ReaderHostgroup       int32
+	OfflineHostgroup      int32
+	Active                *bool
+	MaxWriters            *int32
+	WriterIsAlsoReader    *int32
+	MaxTransactionsBehind *int32
+	Comment               string
 }
 
 // MySQLHostgroupAttributes is the resolved form of a mysql_hostgroup_attributes

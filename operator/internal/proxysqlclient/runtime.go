@@ -174,6 +174,8 @@ func NativeDesiredWithAWSDBProxy(desired *Desired) *Desired {
 	filtered.MySQLServers = nil
 	filtered.MySQLUsers = nil
 	filtered.MySQLReplicationHostgroups = nil
+	filtered.MySQLGaleraHostgroups = nil
+	filtered.MySQLGroupReplicationHostgroups = nil
 	filtered.MySQLHostgroupAttributes = nil
 	return &filtered
 }
@@ -256,10 +258,13 @@ func (rs *RuntimeState) ShunnedCount() int32 {
 // still not drift. See mysqlStatusDrift for the exact rule.
 //
 // Servers are compared as MEMBERSHIP, not placement: for every hostgroup
-// covered by a mysql_replication_hostgroups pair, a desired server counts as
-// present when runtime holds it in ANY hostgroup of that pair's equivalence
-// class. ProxySQL's read_only monitor legitimately moves servers between the
-// writer and reader hostgroups of a pair (demotion, failover promotion,
+// covered by a mysql_replication_hostgroups pair, or by a
+// mysql_galera_hostgroups / mysql_group_replication_hostgroups row (writer,
+// backup writer, reader and offline), a desired server counts as present when
+// runtime holds it in ANY hostgroup of that row's equivalence class.
+// ProxySQL's read_only, Galera and Group Replication monitors legitimately
+// move servers between those hostgroups (demotion, failover promotion,
+// max_writers overflow to the backup writer, an unhealthy node to offline,
 // writer_is_also_reader mirroring) — re-pushing the spec's static placement
 // against those moves would demote a just-promoted writer every resync
 // (issue #34). A server absent from every hostgroup of its class, or an
@@ -268,14 +273,15 @@ func (rs *RuntimeState) ShunnedCount() int32 {
 // pgsql_servers always use exact placement — this operator carries no
 // PostgreSQL replication-hostgroup concept.
 //
-// mysql_replication_hostgroups, mysql_hostgroup_attributes and
-// proxysql_servers are deliberately outside drift detection: the first two are
+// mysql_replication_hostgroups, mysql_galera_hostgroups,
+// mysql_group_replication_hostgroups, mysql_hostgroup_attributes and
+// proxysql_servers are deliberately outside drift detection: the first four are
 // loaded/saved together with mysql_servers (so external wipes of servers — the
 // realistic mutation — are already caught), and the latter is peer topology
 // that ProxySQL Cluster sync self-heals. All are still re-asserted whenever
 // any drift triggers a push, since Sync always writes every table.
 func (d *Desired) Drift(rs *RuntimeState) []string {
-	classes := replicationClasses(d.MySQLReplicationHostgroups)
+	classes := replicationClasses(d.MySQLReplicationHostgroups, d.MySQLGaleraHostgroups, d.MySQLGroupReplicationHostgroups)
 	diffs := make([]string, 0, 8)
 	wantServers := mysqlServerKeys(d.MySQLServers, classes)
 	haveServers, haveStatus := runtimeServerStatuses(rs.MySQLServers, classes)
@@ -306,13 +312,18 @@ func (d *Desired) Drift(rs *RuntimeState) []string {
 // ---- replication-hostgroup equivalence ----
 
 // replicationClasses maps every hostgroup covered by a
-// mysql_replication_hostgroups pair to a canonical class representative (the
-// smallest hostgroup id in its class). Pairs sharing a hostgroup chain into
-// one class via union-find — ProxySQL treats hostgroups reachable through
-// shared pairs as one replication topology. Returns nil when no pairs are
-// configured, which keeps server comparison exact.
-func replicationClasses(pairs []MySQLReplicationHostgroup) map[int32]int32 {
-	if len(pairs) == 0 {
+// mysql_replication_hostgroups pair or a mysql_galera_hostgroups /
+// mysql_group_replication_hostgroups row (all four of its hostgroups) to a
+// canonical class representative (the smallest hostgroup id in its class).
+// Rows sharing a hostgroup chain into one class via union-find — ProxySQL
+// treats hostgroups reachable through shared rows as one topology. Returns nil
+// when no rows are configured, which keeps server comparison exact.
+func replicationClasses(pairs []MySQLReplicationHostgroup, clusterTables ...[]MySQLClusterHostgroup) map[int32]int32 {
+	total := len(pairs)
+	for _, rows := range clusterTables {
+		total += len(rows)
+	}
+	if total == 0 {
 		return nil
 	}
 	parent := map[int32]int32{}
@@ -330,13 +341,23 @@ func replicationClasses(pairs []MySQLReplicationHostgroup) map[int32]int32 {
 		parent[x] = root
 		return root
 	}
-	for _, p := range pairs {
-		rw, rr := find(p.WriterHostgroup), find(p.ReaderHostgroup)
-		if rw != rr {
-			if rr < rw {
-				rw, rr = rr, rw
+	union := func(a, b int32) {
+		ra, rb := find(a), find(b)
+		if ra != rb {
+			if rb < ra {
+				ra, rb = rb, ra
 			}
-			parent[rr] = rw // smaller id becomes the representative
+			parent[rb] = ra // smaller id becomes the representative
+		}
+	}
+	for _, p := range pairs {
+		union(p.WriterHostgroup, p.ReaderHostgroup)
+	}
+	for _, rows := range clusterTables {
+		for _, h := range rows {
+			union(h.WriterHostgroup, h.BackupWriterHostgroup)
+			union(h.WriterHostgroup, h.ReaderHostgroup)
+			union(h.WriterHostgroup, h.OfflineHostgroup)
 		}
 	}
 	classes := make(map[int32]int32, len(parent))
